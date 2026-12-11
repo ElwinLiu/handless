@@ -3,7 +3,12 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use log::debug;
 use std::time::Duration;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        client::IntoClientRequest, handshake::client::Request, http::HeaderValue, Message,
+    },
+};
 
 use super::StreamingHandles;
 
@@ -20,10 +25,10 @@ const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const AUDIO_FORMAT: &str = "pcm_16000";
 
 /// Build the WebSocket URL with query parameters.
-fn build_ws_url(api_key: &str, model: &str, options: Option<&serde_json::Value>) -> String {
+fn build_ws_url(model: &str, options: Option<&serde_json::Value>) -> String {
     let mut url = format!(
-        "{}?model_id={}&audio_format={}&xi-api-key={}",
-        ELEVENLABS_WS_URL, model, AUDIO_FORMAT, api_key
+        "{}?model_id={}&audio_format={}",
+        ELEVENLABS_WS_URL, model, AUDIO_FORMAT
     );
 
     if let Some(opts) = options {
@@ -35,6 +40,15 @@ fn build_ws_url(api_key: &str, model: &str, options: Option<&serde_json::Value>)
     }
 
     url
+}
+
+fn elevenlabs_request(url: &str, api_key: &str) -> Result<Request> {
+    let mut request = url.into_client_request()?;
+    let mut key = HeaderValue::from_str(api_key)
+        .map_err(|_| anyhow::anyhow!("Invalid ElevenLabs API key for HTTP authorization"))?;
+    key.set_sensitive(true);
+    request.headers_mut().insert("xi-api-key", key);
+    Ok(request)
 }
 
 /// Build an `input_audio_chunk` JSON message from raw PCM i16 LE bytes.
@@ -81,9 +95,9 @@ fn check_error(resp: &serde_json::Value) -> Result<()> {
 
 /// Test API key by opening a WebSocket connection and waiting for `session_started`.
 pub async fn test_api_key(api_key: &str, model: &str) -> Result<()> {
-    let url = build_ws_url(api_key, model, None);
+    let url = build_ws_url(model, None);
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(elevenlabs_request(&url, api_key)?)
         .await
         .map_err(|e| anyhow::anyhow!("ElevenLabs RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -126,10 +140,10 @@ pub async fn transcribe(
     );
 
     // Use VAD commit strategy so the server auto-commits segments
-    let mut url = build_ws_url(api_key, model, options);
+    let mut url = build_ws_url(model, options);
     url.push_str("&commit_strategy=vad");
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(elevenlabs_request(&url, api_key)?)
         .await
         .map_err(|e| anyhow::anyhow!("ElevenLabs RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -227,10 +241,10 @@ pub async fn start_streaming(
     delta_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> Result<StreamingHandles> {
     // Use VAD commit strategy for streaming so transcripts auto-commit on pauses
-    let mut url = build_ws_url(api_key, model, options.as_ref());
+    let mut url = build_ws_url(model, options.as_ref());
     url.push_str("&commit_strategy=vad");
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(elevenlabs_request(&url, api_key)?)
         .await
         .map_err(|e| anyhow::anyhow!("ElevenLabs RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -383,5 +397,35 @@ fn wav_to_pcm_i16le(wav: &[u8]) -> Result<Vec<u8>> {
     } else {
         // Not WAV — assume raw PCM already
         Ok(wav.to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sends_the_api_key_only_as_a_websocket_header() {
+        let options = serde_json::json!({ "language": "en" });
+        let mut url = build_ws_url("scribe_v2_realtime", Some(&options));
+        url.push_str("&commit_strategy=vad");
+        let request = elevenlabs_request(&url, "test-key").unwrap();
+
+        assert_eq!(
+            request.uri().query().unwrap(),
+            "model_id=scribe_v2_realtime&audio_format=pcm_16000&language_code=en&commit_strategy=vad"
+        );
+        let key = &request.headers()["xi-api-key"];
+        assert_eq!(key.to_str().unwrap(), "test-key");
+        assert!(key.is_sensitive());
+    }
+
+    #[test]
+    fn rejects_invalid_header_values_without_echoing_the_key() {
+        let error = elevenlabs_request(ELEVENLABS_WS_URL, "test-key\r\ninvalid").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Invalid ElevenLabs API key for HTTP authorization"
+        );
     }
 }
