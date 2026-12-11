@@ -2,18 +2,25 @@ use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use log::debug;
 use std::time::Duration;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        client::IntoClientRequest,
+        handshake::client::Request,
+        http::{header::AUTHORIZATION, HeaderValue},
+        Message,
+    },
+    MaybeTlsStream, WebSocketStream,
+};
 
 /// Build the Soniox config JSON, shared by both batch and streaming paths.
 /// `extra_fields` allows the caller to add format-specific fields (e.g. `sample_rate`).
 fn build_soniox_config(
-    api_key: &str,
     model: &str,
     audio_format: &str,
     options: Option<&serde_json::Value>,
 ) -> serde_json::Value {
     let mut config = serde_json::json!({
-        "api_key": api_key,
         "model": model,
         "audio_format": audio_format,
     });
@@ -74,18 +81,31 @@ const SONIOX_WS_URL: &str = "wss://stt-rt.soniox.com/transcribe-websocket";
 const CHUNK_SIZE: usize = 3840;
 const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
+// Soniox requires authentication on the WebSocket upgrade, not in the config.
+fn soniox_request(api_key: &str) -> Result<Request> {
+    let mut request = SONIOX_WS_URL.into_client_request()?;
+    let mut authorization = HeaderValue::from_str(&format!("Bearer {api_key}"))
+        .map_err(|_| anyhow::anyhow!("Invalid Soniox API key for HTTP authorization"))?;
+    authorization.set_sensitive(true);
+    request.headers_mut().insert(AUTHORIZATION, authorization);
+    Ok(request)
+}
+
+async fn connect_soniox(
+    api_key: &str,
+) -> Result<WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>> {
+    let (stream, _) = connect_async(soniox_request(api_key)?)
+        .await
+        .map_err(|e| anyhow::anyhow!("Soniox RT connection failed: {}", e))?;
+    Ok(stream)
+}
+
 /// Test API key by opening a WebSocket connection and sending the config.
 /// A successful handshake + config acceptance validates the key and model.
 pub async fn test_api_key(api_key: &str, model: &str) -> Result<()> {
-    let config = serde_json::json!({
-        "api_key": api_key,
-        "model": model,
-        "audio_format": "auto",
-    });
+    let config = build_soniox_config(model, "auto", None);
 
-    let (ws_stream, _) = connect_async(SONIOX_WS_URL)
-        .await
-        .map_err(|e| anyhow::anyhow!("Soniox RT connection failed: {}", e))?;
+    let ws_stream = connect_soniox(api_key).await?;
     let (mut write, mut read) = ws_stream.split();
 
     write.send(Message::Text(config.to_string().into())).await?;
@@ -126,11 +146,9 @@ pub async fn transcribe(
 ) -> Result<String> {
     debug!("Soniox RT: model={}, audio_size={}", model, audio_wav.len());
 
-    let config = build_soniox_config(api_key, model, "auto", options);
+    let config = build_soniox_config(model, "auto", options);
 
-    let (ws_stream, _) = connect_async(SONIOX_WS_URL)
-        .await
-        .map_err(|e| anyhow::anyhow!("Soniox RT connection failed: {}", e))?;
+    let ws_stream = connect_soniox(api_key).await?;
     let (mut write, mut read) = ws_stream.split();
 
     write.send(Message::Text(config.to_string().into())).await?;
@@ -209,13 +227,11 @@ pub async fn start_streaming(
     options: Option<serde_json::Value>,
     delta_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> Result<StreamingHandles> {
-    let mut config = build_soniox_config(api_key, model, "pcm_s16le", options.as_ref());
+    let mut config = build_soniox_config(model, "pcm_s16le", options.as_ref());
     config["sample_rate"] = serde_json::json!(16000);
     config["num_channels"] = serde_json::json!(1);
 
-    let (ws_stream, _) = connect_async(SONIOX_WS_URL)
-        .await
-        .map_err(|e| anyhow::anyhow!("Soniox RT connection failed: {}", e))?;
+    let ws_stream = connect_soniox(api_key).await?;
     let (mut write, mut read) = ws_stream.split();
 
     write.send(Message::Text(config.to_string().into())).await?;
@@ -310,4 +326,40 @@ pub async fn start_streaming(
         sender_handle,
         reader_handle,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authenticates_in_the_websocket_upgrade() {
+        let request = soniox_request("test-key").unwrap();
+        assert_eq!(request.uri().to_string(), SONIOX_WS_URL);
+        let authorization = &request.headers()[AUTHORIZATION];
+        assert_eq!(authorization.to_str().unwrap(), "Bearer test-key");
+        assert!(authorization.is_sensitive());
+        assert!(request.headers().contains_key("sec-websocket-key"));
+    }
+
+    #[test]
+    fn rejects_invalid_header_values_without_echoing_the_key() {
+        let error = soniox_request("test-key\r\ninvalid").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Invalid Soniox API key for HTTP authorization"
+        );
+    }
+
+    #[test]
+    fn start_messages_have_no_api_key_and_keep_transcription_options() {
+        for format in ["auto", "pcm_s16le"] {
+            let options = serde_json::json!({ "language_hints": ["en-US"] });
+            let config = build_soniox_config("stt-rt-v6", format, Some(&options));
+            assert!(config.get("api_key").is_none());
+            assert_eq!(config["model"], "stt-rt-v6");
+            assert_eq!(config["audio_format"], format);
+            assert_eq!(config["language_hints"], serde_json::json!(["en"]));
+        }
+    }
 }
