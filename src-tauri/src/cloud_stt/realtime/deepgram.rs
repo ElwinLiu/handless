@@ -13,14 +13,8 @@ const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Build the WebSocket URL with query parameters for Deepgram's live transcription API.
 fn build_ws_url(model: &str, encoding: &str, options: Option<&serde_json::Value>) -> String {
-    let lang = options
-        .and_then(|o| o.get("language"))
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
-    let effective_model = crate::cloud_stt::deepgram::resolve_model_for_language(model, lang);
-
     let mut params = vec![
-        ("model".to_string(), effective_model.to_string()),
+        ("model".to_string(), model.to_string()),
         ("encoding".to_string(), encoding.to_string()),
         ("sample_rate".to_string(), "16000".to_string()),
         ("channels".to_string(), "1".to_string()),
@@ -31,7 +25,7 @@ fn build_ws_url(model: &str, encoding: &str, options: Option<&serde_json::Value>
             if !lang.is_empty() {
                 params.push((
                     "language".to_string(),
-                    crate::cloud_stt::strip_lang_subtag(lang).to_string(),
+                    crate::cloud_stt::deepgram::language_code(lang).to_string(),
                 ));
             }
         }
@@ -66,7 +60,7 @@ fn build_ws_url(model: &str, encoding: &str, options: Option<&serde_json::Value>
         if let Some(keyterm) = opts.get("keyterm").and_then(|v| v.as_str()) {
             if !keyterm.is_empty() {
                 // nova-2 uses "keywords" instead of "keyterm"
-                let param_name = if effective_model.starts_with("nova-2") {
+                let param_name = if model.starts_with("nova-2") {
                     "keywords"
                 } else {
                     "keyterm"
@@ -389,4 +383,15 @@ pub async fn start_streaming(
         sender_handle,
         reader_handle,
     })
+}
+
+#[test]
+fn nova_three_preserves_chinese_script_and_keyterms() -> Result<()> {
+    let options = serde_json::json!({"language":"zh-Hant","keyterm":"Handless"});
+    let url = reqwest::Url::parse(&build_ws_url("nova-3", "linear16", Some(&options)))?;
+    let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+    assert_eq!(params["model"], "nova-3");
+    assert_eq!(params["language"], "zh-Hant");
+    assert_eq!(params["keyterm"], "Handless");
+    Ok(())
 }

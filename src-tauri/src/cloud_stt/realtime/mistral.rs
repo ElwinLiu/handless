@@ -20,9 +20,14 @@ const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Build a WebSocket request with Bearer auth and the model in the query string.
 fn build_ws_request(api_key: &str, model: &str) -> Result<Request<()>> {
-    let url = format!("{}?model={}", MISTRAL_WS_BASE, model);
+    let model = match model.trim() {
+        "" | "voxtral-mini-latest" | "voxtral-mini-2602" => "voxtral-mini-realtime-latest",
+        other => other,
+    };
+    let mut url = reqwest::Url::parse(MISTRAL_WS_BASE)?;
+    url.query_pairs_mut().append_pair("model", model);
     let request = Request::builder()
-        .uri(&url)
+        .uri(url.as_str())
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Host", "api.mistral.ai")
         .header("Connection", "Upgrade")
@@ -387,4 +392,14 @@ fn build_session_update(opts: &serde_json::Value) -> Option<String> {
         })
         .to_string(),
     )
+}
+
+#[test]
+fn realtime_request_maps_batch_model() -> Result<()> {
+    let request = build_ws_request("test", "voxtral-mini-latest")?;
+    assert_eq!(
+        request.uri().query(),
+        Some("model=voxtral-mini-realtime-latest")
+    );
+    Ok(())
 }

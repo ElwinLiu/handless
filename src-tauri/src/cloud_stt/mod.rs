@@ -12,7 +12,7 @@ pub mod openai;
 pub mod realtime;
 pub mod soniox;
 
-pub(crate) const OPENAI_BATCH_TRANSCRIPTION_MODEL: &str = "gpt-4o-mini-transcribe";
+pub(crate) const OPENAI_BATCH_TRANSCRIPTION_MODEL: &str = "gpt-transcribe";
 pub(crate) const OPENAI_REALTIME_TRANSCRIPTION_MODEL: &str = "gpt-realtime-whisper";
 
 // One saved model is shared between batch and streaming. Resolve only known

@@ -127,7 +127,7 @@ mod openai {
     use super::*;
 
     const BASE_URL: &str = "https://api.openai.com/v1";
-    const BATCH_MODEL: &str = "gpt-4o-mini-transcribe";
+    const BATCH_MODEL: &str = "gpt-transcribe";
     const REALTIME_MODEL: &str = "gpt-realtime-whisper";
 
     #[tokio::test]
@@ -991,7 +991,7 @@ mod silence {
             "openai_stt",
             "OPENAI_STT_API_KEY",
             "https://api.openai.com/v1",
-            "gpt-4o-mini-transcribe",
+            "gpt-transcribe",
         )
         .await;
         silence_does_not_crash(

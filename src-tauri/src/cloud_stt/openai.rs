@@ -4,7 +4,10 @@ use reqwest::multipart;
 
 fn resolve_batch_model(model: &str) -> &str {
     match model.trim() {
-        "" | super::OPENAI_REALTIME_TRANSCRIPTION_MODEL => super::OPENAI_BATCH_TRANSCRIPTION_MODEL,
+        ""
+        | "gpt-live-transcribe"
+        | "gpt-4o-mini-transcribe"
+        | super::OPENAI_REALTIME_TRANSCRIPTION_MODEL => super::OPENAI_BATCH_TRANSCRIPTION_MODEL,
         model => model,
     }
 }
@@ -67,7 +70,12 @@ pub async fn transcribe(
         if let Some(lang) = opts.get("language").and_then(|v| v.as_str()) {
             if !lang.is_empty() {
                 let code = super::strip_lang_subtag(lang);
-                form = form.text("language", code.to_string());
+                let field = if model == "gpt-transcribe" {
+                    "languages[]"
+                } else {
+                    "language"
+                };
+                form = form.text(field, code.to_string());
             }
         }
         if let Some(prompt) = opts.get("prompt").and_then(|v| v.as_str()) {
@@ -75,7 +83,11 @@ pub async fn transcribe(
                 form = form.text("prompt", prompt.to_string());
             }
         }
-        if let Some(temp) = opts.get("temperature").and_then(|v| v.as_f64()) {
+        if let Some(temp) = opts
+            .get("temperature")
+            .and_then(|v| v.as_f64())
+            .filter(|_| model != "gpt-transcribe")
+        {
             form = form.text("temperature", temp.to_string());
         }
     }

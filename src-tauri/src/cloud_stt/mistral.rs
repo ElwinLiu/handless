@@ -14,7 +14,7 @@ pub async fn test_api_key(api_key: &str, base_url: &str, model: &str) -> Result<
 
     let form = multipart::Form::new()
         .part("file", file_part)
-        .text("model", model.to_string());
+        .text("model", batch_model(model).to_string());
 
     let client = reqwest::Client::new();
     let response = client
@@ -52,7 +52,7 @@ pub async fn transcribe(
 
     let mut form = multipart::Form::new()
         .part("file", file_part)
-        .text("model", model.to_string());
+        .text("model", batch_model(model).to_string());
 
     if let Some(opts) = options {
         if let Some(lang) = opts.get("language").and_then(|v| v.as_str()) {
@@ -96,4 +96,13 @@ pub async fn transcribe(
     let result: super::TranscriptionResponse = response.json().await?;
     debug!("Mistral STT result: '{}'", result.text);
     Ok(result.text)
+}
+
+fn batch_model(model: &str) -> &str {
+    match model.trim() {
+        "" | "voxtral-mini-realtime-latest" | "voxtral-mini-transcribe-realtime-2602" => {
+            "voxtral-mini-latest"
+        }
+        other => other,
+    }
 }

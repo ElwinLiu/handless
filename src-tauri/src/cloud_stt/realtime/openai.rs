@@ -35,7 +35,7 @@ fn build_ws_url() -> String {
 
 fn resolve_realtime_model(model: &str) -> &str {
     match model.trim() {
-        "" | crate::cloud_stt::OPENAI_BATCH_TRANSCRIPTION_MODEL => {
+        "" | "gpt-4o-mini-transcribe" | crate::cloud_stt::OPENAI_BATCH_TRANSCRIPTION_MODEL => {
             crate::cloud_stt::OPENAI_REALTIME_TRANSCRIPTION_MODEL
         }
         model => model,
@@ -62,6 +62,11 @@ fn build_session_update(
     options: Option<&serde_json::Value>,
     turn_detection: serde_json::Value,
 ) -> serde_json::Value {
+    // Streaming transcription models emit deltas without server-side VAD.
+    let turn_detection = match model {
+        "gpt-live-transcribe" | "gpt-realtime-whisper" => serde_json::Value::Null,
+        _ => turn_detection,
+    };
     let mut transcription = serde_json::json!({
         "model": model,
     });
@@ -83,6 +88,14 @@ fn build_session_update(
                         transcription["language"] = serde_json::json!(code);
                     }
                 }
+            }
+        }
+        if matches!(model, "gpt-live-transcribe" | "gpt-transcribe") {
+            if let Some(language) = transcription
+                .as_object_mut()
+                .and_then(|obj| obj.remove("language"))
+            {
+                transcription["languages"] = serde_json::json!([language]);
             }
         }
         if supports_prompt(model) {
@@ -428,8 +441,7 @@ pub async fn start_streaming(
         }
     }
 
-    // Keep server VAD enabled so OpenAI emits live transcription deltas during
-    // recording; the final commit below flushes any remaining buffered audio.
+    // Request VAD only where supported. The sender commits on stop.
     let session_update = build_session_update(
         model,
         options.as_ref(),
@@ -599,9 +611,29 @@ mod tests {
     }
 
     #[test]
+    fn streaming_models_disable_unsupported_vad() {
+        for model in ["gpt-realtime-whisper", "gpt-live-transcribe"] {
+            let update = build_session_update(
+                model,
+                Some(&serde_json::json!({"language":"fr"})),
+                serde_json::json!({"type":"server_vad"}),
+            );
+            let input = &update["session"]["audio"]["input"];
+            assert!(input["turn_detection"].is_null());
+            if model == "gpt-live-transcribe" {
+                assert_eq!(
+                    input["transcription"]["languages"],
+                    serde_json::json!(["fr"])
+                );
+                assert!(input["transcription"].get("language").is_none());
+            }
+        }
+    }
+
+    #[test]
     fn session_update_can_enable_server_vad_for_streaming() {
         let update = build_session_update(
-            crate::cloud_stt::OPENAI_REALTIME_TRANSCRIPTION_MODEL,
+            "whisper-1",
             None,
             serde_json::json!({ "type": "server_vad" }),
         );
