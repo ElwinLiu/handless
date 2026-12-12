@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "Cartesia Ink 语音转文字 API。实时流式转录，支持 99 多种语言。"
+        "description": "停止录音后，Cartesia Ink 会将录音转为文字。"
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AI 语音转文字。超快速 Whisper 转录，支持 95 多种语言。"
+        "description": "Fireworks 已弃用语音转文字 API。新用户请选用其他服务。"
       },
       "doubao": {
         "name": "豆包",

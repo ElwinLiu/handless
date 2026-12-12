@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "Cartesia Ink 음성-텍스트 변환 API. 99개 이상의 언어를 지원하는 실시간 스트리밍 전사."
+        "description": "Cartesia Ink는 녹음이 끝나면 음성을 텍스트로 변환합니다."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AI 음성-텍스트 변환. 95개 이상의 언어를 지원하는 초고속 Whisper 전사."
+        "description": "Fireworks는 음성 인식 API의 지원 중단을 예고했습니다. 새로 설정할 때는 다른 제공업체를 선택하세요."
       },
       "doubao": {
         "name": "Doubao",

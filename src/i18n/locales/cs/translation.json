@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "API pro převod řeči na text Cartesia Ink. Přepis v reálném čase s podporou 99+ jazyků."
+        "description": "Cartesia Ink přepíše zvuk po ukončení nahrávání."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Převod řeči na text Fireworks AI. Ultra-rychlý přepis Whisper s podporou 95+ jazyků."
+        "description": "Fireworks označil své API pro přepis řeči za zastaralé. Při novém nastavení zvolte jiného poskytovatele."
       },
       "doubao": {
         "name": "Doubao",

@@ -122,7 +122,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "Cartesia's Ink speech-to-text API. Real-time streaming transcription with 99+ language support."
+        "description": "Cartesia Ink transcribes recorded audio after you stop speaking."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -130,7 +130,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AI speech-to-text. Ultra-fast Whisper transcription with 95+ language support."
+        "description": "Fireworks deprecated its speech-to-text API. For new setups, choose another provider."
       },
       "doubao": {
         "name": "Doubao",

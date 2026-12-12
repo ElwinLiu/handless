@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "CartesiaのInk音声テキスト変換API。99以上の言語対応のリアルタイムストリーミング文字起こし。"
+        "description": "Cartesia Ink は録音終了後に音声を文字に起こします。"
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AIの音声テキスト変換。95以上の言語対応の超高速Whisper文字起こし。"
+        "description": "Fireworks の音声認識 API は非推奨です。新規設定では別のプロバイダーを選択してください。"
       },
       "doubao": {
         "name": "Doubao",

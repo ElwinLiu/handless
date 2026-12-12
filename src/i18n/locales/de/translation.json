@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "Cartesias Ink Sprache-zu-Text-API. Echtzeit-Streaming-Transkription mit Unterstützung für 99+ Sprachen."
+        "description": "Cartesia Ink transkribiert die Aufnahme, sobald du die Aufnahme beendest."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AI Sprache-zu-Text. Ultraschnelle Whisper-Transkription mit Unterstützung für 95+ Sprachen."
+        "description": "Fireworks hat seine Spracherkennungs-API abgekündigt. Wähle für neue Konfigurationen einen anderen Anbieter."
       },
       "doubao": {
         "name": "Doubao",

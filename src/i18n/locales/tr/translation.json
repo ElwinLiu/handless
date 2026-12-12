@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "Cartesia'nın Ink konuşmadan metne API'si. 99+ dil desteğiyle gerçek zamanlı akışlı transkripsiyon."
+        "description": "Cartesia Ink kayıt bittikten sonra sesi metne dönüştürür."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Fireworks AI konuşmadan metne. 95+ dil desteğiyle ultra hızlı Whisper transkripsiyonu."
+        "description": "Fireworks, konuşmayı metne dönüştürme API’sini kullanımdan kaldırıyor. Yeni kurulumlar için başka bir sağlayıcı seçin."
       },
       "doubao": {
         "name": "Doubao",

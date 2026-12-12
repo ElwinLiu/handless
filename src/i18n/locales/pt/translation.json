@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "API de voz para texto Ink do Cartesia. Transcrição em tempo real com suporte para mais de 99 idiomas."
+        "description": "O Cartesia Ink transcreve o áudio ao final da gravação."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Voz para texto do Fireworks AI. Transcrição Whisper ultra-rápida com suporte para mais de 95 idiomas."
+        "description": "A Fireworks marcou a API de transcrição como obsoleta. Para novas configurações, escolha outro provedor."
       },
       "doubao": {
         "name": "Doubao",

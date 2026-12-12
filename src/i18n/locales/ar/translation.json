@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "واجهة برمجة تطبيقات Ink لتحويل الكلام إلى نص من Cartesia. نسخ متدفق في الوقت الفعلي مع دعم 99+ لغة."
+        "description": "يحوّل Cartesia Ink الصوت إلى نص بعد انتهاء التسجيل."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "تحويل الكلام إلى نص من Fireworks AI. نسخ Whisper فائق السرعة مع دعم 95+ لغة."
+        "description": "أعلنت Fireworks إيقاف دعم واجهة تحويل الكلام إلى نص تدريجيًا. اختر مزودًا آخر عند الإعداد لأول مرة."
       },
       "doubao": {
         "name": "Doubao",

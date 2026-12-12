@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "API распознавания речи Ink от Cartesia. Потоковая транскрипция в реальном времени с поддержкой 99+ языков."
+        "description": "Cartesia Ink преобразует речь в текст после завершения записи."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Распознавание речи Fireworks AI. Сверхбыстрая транскрипция Whisper с поддержкой 95+ языков."
+        "description": "Fireworks объявила API распознавания речи устаревшим. При новой настройке выберите другого поставщика."
       },
       "doubao": {
         "name": "Doubao",

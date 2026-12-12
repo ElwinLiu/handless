@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "API розпізнавання мовлення Ink від Cartesia. Потоковіння транскрипції в реальному часі з підтримкою 99+ мов."
+        "description": "Cartesia Ink перетворює мовлення на текст після завершення запису."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Розпізнавання мовлення Fireworks AI. Надшвидка транскрипція Whisper з підтримкою 95+ мов."
+        "description": "Fireworks оголосила API розпізнавання мовлення застарілим. Для нових налаштувань виберіть іншого постачальника."
       },
       "doubao": {
         "name": "Doubao",

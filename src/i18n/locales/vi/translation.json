@@ -146,7 +146,7 @@
       },
       "cartesia": {
         "name": "Cartesia",
-        "description": "API chuyển đổi giọng nói thành văn bản Ink của Cartesia. Phiên âm trực tuyến thời gian thực với hỗ trợ 99+ ngôn ngữ."
+        "description": "Cartesia Ink chuyển âm thanh thành văn bản sau khi bạn dừng ghi âm."
       },
       "mistral": {
         "name": "Mistral AI",
@@ -154,7 +154,7 @@
       },
       "fireworks": {
         "name": "Fireworks AI",
-        "description": "Chuyển đổi giọng nói thành văn bản của Fireworks AI. Phiên âm Whisper siêu nhanh với hỗ trợ 95+ ngôn ngữ."
+        "description": "Fireworks đã đánh dấu API chuyển giọng nói thành văn bản là lỗi thời. Hãy chọn nhà cung cấp khác khi thiết lập mới."
       },
       "doubao": {
         "name": "Doubao",
