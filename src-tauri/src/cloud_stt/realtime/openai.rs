@@ -156,34 +156,6 @@ fn check_error(resp: &serde_json::Value) -> Result<()> {
     Ok(())
 }
 
-/// Convert WAV bytes to raw PCM i16 little-endian bytes.
-/// Strips the WAV header so we send only raw PCM data.
-fn wav_to_pcm_i16le(wav: &[u8]) -> Vec<u8> {
-    if wav.len() > 44 && &wav[0..4] == b"RIFF" {
-        // Find the "data" sub-chunk
-        let mut pos = 12;
-        while pos + 8 < wav.len() {
-            let chunk_id = &wav[pos..pos + 4];
-            let chunk_size =
-                u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]])
-                    as usize;
-            if chunk_id == b"data" {
-                let data_start = pos + 8;
-                let data_end = (data_start + chunk_size).min(wav.len());
-                return wav[data_start..data_end].to_vec();
-            }
-            pos += 8 + chunk_size;
-            if pos % 2 != 0 {
-                pos += 1;
-            }
-        }
-        // Fallback: skip the standard 44-byte header
-        wav[44..].to_vec()
-    } else {
-        wav.to_vec()
-    }
-}
-
 /// Resample PCM i16 LE audio from `from_rate` to `to_rate` using linear interpolation.
 fn resample_i16le(pcm: &[u8], from_rate: u32, to_rate: u32) -> Vec<u8> {
     if from_rate == to_rate {
@@ -327,8 +299,8 @@ pub async fn transcribe(
         .await?;
 
     // Extract raw PCM from WAV and resample from 16kHz to 24kHz
-    let pcm_16k = wav_to_pcm_i16le(&audio_wav);
-    let pcm_24k = resample_i16le(&pcm_16k, 16000, OPENAI_SAMPLE_RATE);
+    let pcm_16k = super::pcm16(&audio_wav)?;
+    let pcm_24k = resample_i16le(pcm_16k, 16000, OPENAI_SAMPLE_RATE);
 
     // Send audio in chunks as base64-encoded input_audio_buffer.append events
     for chunk in pcm_24k.chunks(CHUNK_SIZE) {

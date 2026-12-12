@@ -220,7 +220,7 @@ pub async fn transcribe(
     audio_wav: Vec<u8>,
     options: Option<&serde_json::Value>,
 ) -> Result<String> {
-    let pcm = wav_to_pcm_i16le(&audio_wav)?;
+    let pcm = super::pcm16(&audio_wav)?.to_vec();
     let (write, read) = connect(api_key, model, options).await?.split();
     let (tx, rx) = mpsc::unbounded_channel();
     let (_, text) = futures_util::try_join!(
@@ -255,39 +255,6 @@ pub async fn start_streaming(
         sender_handle,
         reader_handle,
     })
-}
-
-/// Convert WAV bytes to raw PCM i16 little-endian bytes.
-/// Assumes the input is a standard WAV with a 44-byte header, 16kHz, mono, 16-bit.
-/// If the input is too short or doesn't look like WAV, returns the raw bytes as-is
-/// (the server may still handle it depending on the audio_format setting).
-fn wav_to_pcm_i16le(wav: &[u8]) -> Result<Vec<u8>> {
-    // Standard WAV header is 44 bytes; look for "RIFF" magic
-    if wav.len() > 44 && &wav[0..4] == b"RIFF" {
-        // Find the "data" sub-chunk
-        let mut pos = 12; // skip RIFF header
-        while pos + 8 < wav.len() {
-            let chunk_id = &wav[pos..pos + 4];
-            let chunk_size =
-                u32::from_le_bytes([wav[pos + 4], wav[pos + 5], wav[pos + 6], wav[pos + 7]])
-                    as usize;
-            if chunk_id == b"data" {
-                let data_start = pos + 8;
-                let data_end = (data_start + chunk_size).min(wav.len());
-                return Ok(wav[data_start..data_end].to_vec());
-            }
-            pos += 8 + chunk_size;
-            // Align to even byte boundary
-            if pos % 2 != 0 {
-                pos += 1;
-            }
-        }
-        // Fallback: skip the standard 44-byte header
-        Ok(wav[44..].to_vec())
-    } else {
-        // Not WAV — assume raw PCM already
-        Ok(wav.to_vec())
-    }
 }
 
 #[cfg(test)]

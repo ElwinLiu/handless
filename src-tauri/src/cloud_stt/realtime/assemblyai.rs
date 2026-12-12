@@ -137,7 +137,7 @@ pub async fn transcribe(
     wait_for_begin(&mut read).await?;
 
     // Strip WAV header — find the "data" chunk
-    let pcm_data = wav_to_pcm(&audio_wav)?;
+    let pcm_data = super::pcm16(&audio_wav)?;
 
     // Send audio as binary chunks
     for chunk in pcm_data.chunks(CHUNK_SIZE) {
@@ -298,24 +298,6 @@ pub async fn start_streaming(
         sender_handle,
         reader_handle,
     })
-}
-
-/// Extract raw PCM data from WAV bytes by finding the "data" sub-chunk.
-fn wav_to_pcm(wav: &[u8]) -> Result<&[u8]> {
-    if wav.len() < 44 {
-        return Err(anyhow::anyhow!("WAV data too short"));
-    }
-    // Simple approach: find "data" marker and skip 8 bytes (marker + size)
-    for i in 0..wav.len().saturating_sub(4) {
-        if &wav[i..i + 4] == b"data" {
-            let data_start = i + 8; // skip "data" + 4-byte size
-            if data_start <= wav.len() {
-                return Ok(&wav[data_start..]);
-            }
-        }
-    }
-    // Fallback: skip standard 44-byte header
-    Ok(&wav[44..])
 }
 
 #[cfg(test)]

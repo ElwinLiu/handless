@@ -562,7 +562,7 @@ mod mistral {
     use super::*;
 
     const BASE_URL: &str = "https://api.mistral.ai";
-    const MODEL: &str = "voxtral-mini-latest";
+    const MODEL: &str = "voxtral-mini-transcribe-3-0";
 
     #[tokio::test]
     async fn batch_default() {
@@ -1019,7 +1019,7 @@ mod silence {
             "mistral",
             "MISTRAL_API_KEY",
             "https://api.mistral.ai",
-            "voxtral-mini-latest",
+            "voxtral-mini-transcribe-3-0",
         )
         .await;
         silence_does_not_crash(

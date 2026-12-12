@@ -21,7 +21,13 @@ const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Build a WebSocket request with Bearer auth and the model in the query string.
 fn build_ws_request(api_key: &str, model: &str) -> Result<Request<()>> {
     let model = match model.trim() {
-        "" | "voxtral-mini-latest" | "voxtral-mini-2602" => "voxtral-mini-realtime-latest",
+        ""
+        | "voxtral-mini-latest"
+        | "voxtral-mini-2602"
+        | "voxtral-mini-transcribe-3-0"
+        | "voxtral-mini-transcribe-latest"
+        | "voxtral-mini-transcribe-3"
+        | "voxtral-mini-realtime-latest" => "voxtral-mini-transcribe-realtime-3-0",
         other => other,
     };
     let mut url = reqwest::Url::parse(MISTRAL_WS_BASE)?;
@@ -49,11 +55,6 @@ fn audio_append_msg(pcm_bytes: &[u8]) -> String {
         "audio": b64,
     })
     .to_string()
-}
-
-/// `input_audio.flush` — ask the server to process buffered audio.
-fn audio_flush_msg() -> String {
-    serde_json::json!({"type": "input_audio.flush"}).to_string()
 }
 
 /// `input_audio.end` — signal that no more audio will be sent.
@@ -91,30 +92,7 @@ pub async fn test_api_key(api_key: &str, model: &str) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("Mistral RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
 
-    // Wait for session.created (or an error)
-    let msg = tokio::time::timeout(WS_READ_TIMEOUT, read.next()).await;
-    match msg {
-        Ok(Some(msg)) => {
-            let msg = msg?;
-            if let Message::Text(text) = msg {
-                let resp: serde_json::Value = serde_json::from_str(&text)?;
-                let msg_type = resp.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                if msg_type == "error" {
-                    return Err(anyhow::anyhow!(
-                        "Mistral RT error: {}",
-                        extract_error(&resp)
-                    ));
-                }
-                // session.created is the expected happy path
-            }
-        }
-        Ok(None) => {}
-        Err(_) => {
-            return Err(anyhow::anyhow!(
-                "Mistral RT: timed out waiting for response"
-            ));
-        }
-    }
+    wait_for_session_created(&mut read).await?;
 
     // Signal end and close
     let _ = write.send(Message::Text(audio_end_msg().into())).await;
@@ -154,12 +132,11 @@ pub async fn transcribe(
     }
 
     // Send audio in chunks
-    for chunk in audio_wav.chunks(MAX_AUDIO_CHUNK_BYTES) {
+    for chunk in super::pcm16(&audio_wav)?.chunks(MAX_AUDIO_CHUNK_BYTES) {
         write
             .send(Message::Text(audio_append_msg(chunk).into()))
             .await?;
     }
-    write.send(Message::Text(audio_flush_msg().into())).await?;
     write.send(Message::Text(audio_end_msg().into())).await?;
 
     // Collect the transcript
@@ -190,7 +167,10 @@ pub async fn transcribe(
                 ));
             }
 
-            if msg_type == "transcription.text.delta" {
+            if matches!(
+                msg_type,
+                "transcription.text.delta" | "transcription.segment"
+            ) {
                 if let Some(t) = resp.get("text").and_then(|v| v.as_str()) {
                     final_text.push_str(t);
                 }
@@ -257,8 +237,6 @@ pub async fn start_streaming(
                     .await?;
             }
         }
-        // Flush and signal end of audio — let the reader finish before closing.
-        write.send(Message::Text(audio_flush_msg().into())).await?;
         write.send(Message::Text(audio_end_msg().into())).await?;
         Ok(())
     });
@@ -290,7 +268,10 @@ pub async fn start_streaming(
                     ));
                 }
 
-                if msg_type == "transcription.text.delta" {
+                if matches!(
+                    msg_type,
+                    "transcription.text.delta" | "transcription.segment"
+                ) {
                     if let Some(t) = resp.get("text").and_then(|v| v.as_str()) {
                         final_text.push_str(t);
                         if let Some(tx) = &delta_tx {
@@ -369,16 +350,27 @@ fn build_session_update(opts: &serde_json::Value) -> Option<String> {
     // Mistral supports language hints via session update
     let mut payload = serde_json::Map::new();
 
-    if let Some(hints) = opts.get("language_hints").and_then(|v| v.as_array()) {
-        // Mistral uses ISO 639-1 codes; take the first hint's base language
-        let lang = hints
-            .iter()
-            .filter_map(|v| v.as_str())
-            .map(|lang| lang.split('-').next().unwrap_or(lang))
-            .next();
-        if let Some(lang) = lang {
-            payload.insert("language".to_string(), serde_json::json!(lang));
+    let lang = opts["language"]
+        .as_str()
+        .or_else(|| opts["language_hints"][0].as_str());
+    if let Some(code) = lang
+        .map(crate::cloud_stt::strip_lang_subtag)
+        .filter(|code| code.len() == 2)
+    {
+        payload.insert("language".into(), serde_json::json!(code));
+    }
+    if let Some(bias) = opts["context_bias"].as_str() {
+        let terms: Vec<_> = bias
+            .split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if !terms.is_empty() {
+            payload.insert("context_bias".into(), serde_json::json!(terms));
         }
+    }
+    if opts["diarize"] == true {
+        payload.insert("diarize".into(), serde_json::json!(true));
     }
 
     if payload.is_empty() {
@@ -399,7 +391,22 @@ fn realtime_request_maps_batch_model() -> Result<()> {
     let request = build_ws_request("test", "voxtral-mini-latest")?;
     assert_eq!(
         request.uri().query(),
-        Some("model=voxtral-mini-realtime-latest")
+        Some("model=voxtral-mini-transcribe-realtime-3-0")
     );
+    Ok(())
+}
+
+#[test]
+fn session_applies_dictionary_and_selected_language() -> Result<()> {
+    let opts = serde_json::json!({"language":"zh-Hans","context_bias":"Handless, New York", "diarize":true});
+    let msg: serde_json::Value =
+        serde_json::from_str(&build_session_update(&opts).expect("session update"))?;
+    let session = &msg["session"];
+    assert_eq!(session["language"], "zh");
+    assert_eq!(
+        session["context_bias"],
+        serde_json::json!(["Handless", "New York"])
+    );
+    assert_eq!(session["diarize"], true);
     Ok(())
 }

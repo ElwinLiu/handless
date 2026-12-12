@@ -211,7 +211,7 @@ pub async fn transcribe(
     let (mut write, mut read) = ws_stream.split();
 
     // Send audio in chunks
-    for chunk in audio_wav.chunks(CHUNK_SIZE) {
+    for chunk in super::pcm16(&audio_wav)?.chunks(CHUNK_SIZE) {
         write.send(Message::Binary(chunk.to_vec().into())).await?;
     }
 

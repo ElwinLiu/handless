@@ -256,7 +256,7 @@ pub fn cloud_provider_registry() -> Vec<SttProviderInfo> {
             is_recommended: false,
             backend: ProviderBackend::Cloud {
                 base_url: "https://api.mistral.ai".to_string(),
-                default_model: "voxtral-mini-latest".to_string(),
+                default_model: "voxtral-mini-transcribe-3-0".to_string(),
                 console_url: Some("https://console.mistral.ai".to_string()),
             },
             available_options: vec![

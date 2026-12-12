@@ -57,7 +57,7 @@ pub async fn transcribe(
     if let Some(opts) = options {
         if let Some(lang) = opts.get("language").and_then(|v| v.as_str()) {
             if !lang.is_empty() {
-                form = form.text("language", lang.to_string());
+                form = form.text("language", super::strip_lang_subtag(lang).to_string());
             }
         }
         if let Some(temp) = opts.get("temperature").and_then(|v| v.as_f64()) {
@@ -100,9 +100,13 @@ pub async fn transcribe(
 
 fn batch_model(model: &str) -> &str {
     match model.trim() {
-        "" | "voxtral-mini-realtime-latest" | "voxtral-mini-transcribe-realtime-2602" => {
-            "voxtral-mini-latest"
-        }
+        ""
+        | "voxtral-mini-latest"
+        | "voxtral-mini-realtime-latest"
+        | "voxtral-mini-transcribe-realtime-2602"
+        | "voxtral-mini-transcribe-realtime-3-0"
+        | "voxtral-mini-transcribe-realtime-3"
+        | "voxtral-mini-transcribe-realtime-latest" => "voxtral-mini-transcribe-3-0",
         other => other,
     }
 }

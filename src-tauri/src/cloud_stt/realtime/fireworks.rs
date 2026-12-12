@@ -205,13 +205,7 @@ pub async fn transcribe(
     let (mut write, mut read) = ws_stream.split();
 
     // Send audio as binary frames.
-    // Skip WAV header (first 44 bytes) to send raw PCM data.
-    let pcm_data = if audio_wav.len() > 44 && &audio_wav[..4] == b"RIFF" {
-        &audio_wav[44..]
-    } else {
-        &audio_wav
-    };
-
+    let pcm_data = super::pcm16(&audio_wav)?;
     for chunk in pcm_data.chunks(CHUNK_SIZE) {
         write.send(Message::Binary(chunk.to_vec().into())).await?;
     }

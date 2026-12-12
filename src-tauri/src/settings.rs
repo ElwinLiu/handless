@@ -678,7 +678,7 @@ fn default_stt_providers() -> Vec<SttProvider> {
             label: "Mistral AI".to_string(),
             provider_type: SttProviderType::Cloud,
             base_url: "https://api.mistral.ai".to_string(),
-            default_model: "voxtral-mini-latest".to_string(),
+            default_model: "voxtral-mini-transcribe-3-0".to_string(),
         },
         SttProvider {
             id: "elevenlabs".to_string(),
