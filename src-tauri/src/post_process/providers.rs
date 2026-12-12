@@ -34,7 +34,8 @@ pub fn default_providers() -> Vec<PostProcessProvider> {
             base_url: "https://api.z.ai/api/paas/v4".to_string(),
             allow_base_url_edit: false,
             models_endpoint: Some("/models".to_string()),
-            supports_structured_output: true,
+            // GLM supports JSON objects on some models, not strict JSON Schema.
+            supports_structured_output: false,
         },
         PostProcessProvider {
             id: "openrouter".to_string(),

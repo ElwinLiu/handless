@@ -1770,3 +1770,23 @@ mod tests {
             .any(|prompt| prompt.id == "prompt_1"));
     }
 }
+
+#[test]
+fn cloud_settings_match_provider_registry() {
+    let providers = default_stt_providers();
+    for info in crate::stt_provider::cloud_provider_registry() {
+        let saved = providers
+            .iter()
+            .find(|p| p.id == info.id)
+            .expect("missing provider settings");
+        if let crate::stt_provider::ProviderBackend::Cloud {
+            base_url,
+            default_model,
+            ..
+        } = info.backend
+        {
+            assert_eq!(saved.base_url, base_url, "{}", info.id);
+            assert_eq!(saved.default_model, default_model, "{}", info.id);
+        }
+    }
+}

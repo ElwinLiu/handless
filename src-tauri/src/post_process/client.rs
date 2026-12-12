@@ -1,6 +1,6 @@
 use crate::post_process::providers::PostProcessProvider;
 use log::debug;
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, REFERER, USER_AGENT};
+use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -55,46 +55,55 @@ struct ChatMessageResponse {
     content: Option<String>,
 }
 
-/// Build headers for API requests based on provider type
-fn build_headers(provider: &PostProcessProvider, api_key: &str) -> Result<HeaderMap, String> {
-    let mut headers = HeaderMap::new();
+#[derive(Clone, Copy, PartialEq)]
+enum Endpoint {
+    Models,
+    Chat,
+}
 
-    // Common headers
+fn build_headers(
+    provider: &PostProcessProvider,
+    api_key: &str,
+    endpoint: Endpoint,
+) -> Result<HeaderMap, String> {
+    let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(
-        REFERER,
-        HeaderValue::from_static("https://github.com/elwin/handless"),
-    );
-    headers.insert(
         USER_AGENT,
-        HeaderValue::from_static("Handless/1.0 (+https://github.com/elwin/handless)"),
+        HeaderValue::from_static(concat!("Handless/", env!("CARGO_PKG_VERSION"))),
     );
-    headers.insert("X-Title", HeaderValue::from_static("Handless"));
-
-    // Provider-specific auth headers
+    if provider.id == "openrouter" {
+        headers.insert(
+            "HTTP-Referer",
+            HeaderValue::from_static("https://github.com/ElwinLiu/handless"),
+        );
+        headers.insert("X-OpenRouter-Title", HeaderValue::from_static("Handless"));
+    }
+    // Anthropic uses its native API for discovery and OpenAI compatibility for chat.
     if !api_key.is_empty() {
-        if provider.id == "anthropic" {
-            headers.insert(
-                "x-api-key",
-                HeaderValue::from_str(api_key)
-                    .map_err(|e| format!("Invalid API key header value: {}", e))?,
-            );
+        if provider.id == "anthropic" && endpoint == Endpoint::Models {
+            let mut key = HeaderValue::from_str(api_key)
+                .map_err(|e| format!("Invalid API key header value: {e}"))?;
+            key.set_sensitive(true);
+            headers.insert("x-api-key", key);
             headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
         } else {
-            headers.insert(
-                AUTHORIZATION,
-                HeaderValue::from_str(&format!("Bearer {}", api_key))
-                    .map_err(|e| format!("Invalid authorization header value: {}", e))?,
-            );
+            let mut auth = HeaderValue::from_str(&format!("Bearer {api_key}"))
+                .map_err(|e| format!("Invalid authorization header value: {e}"))?;
+            auth.set_sensitive(true);
+            headers.insert(AUTHORIZATION, auth);
         }
     }
-
     Ok(headers)
 }
 
 /// Create an HTTP client with provider-specific headers
-fn create_client(provider: &PostProcessProvider, api_key: &str) -> Result<reqwest::Client, String> {
-    let headers = build_headers(provider, api_key)?;
+fn create_client(
+    provider: &PostProcessProvider,
+    api_key: &str,
+    endpoint: Endpoint,
+) -> Result<reqwest::Client, String> {
+    let headers = build_headers(provider, api_key, endpoint)?;
     reqwest::Client::builder()
         .default_headers(headers)
         .build()
@@ -117,7 +126,7 @@ pub async fn send_chat_completion(
 
     debug!("Sending chat completion request to: {}", url);
 
-    let client = create_client(provider, &api_key)?;
+    let client = create_client(provider, &api_key, Endpoint::Chat)?;
 
     let messages = vec![
         ChatMessage {
@@ -188,7 +197,7 @@ pub async fn fetch_models(
 
     debug!("Fetching models from: {}", url);
 
-    let client = create_client(provider, &api_key)?;
+    let client = create_client(provider, &api_key, Endpoint::Models)?;
 
     let response = client
         .get(&url)
@@ -235,4 +244,37 @@ pub async fn fetch_models(
     }
 
     Ok(models)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloud_headers_match_each_endpoint_and_redact_keys() -> Result<(), String> {
+        for provider in crate::post_process::providers::default_providers() {
+            if !provider.base_url.starts_with("https://") {
+                continue;
+            }
+            let chat = build_headers(&provider, "test-secret", Endpoint::Chat)?;
+            let models = build_headers(&provider, "test-secret", Endpoint::Models)?;
+            assert_eq!(chat[AUTHORIZATION], "Bearer test-secret");
+            assert!(!format!("{chat:?}{models:?}").contains("test-secret"));
+            assert_eq!(
+                chat.contains_key("HTTP-Referer"),
+                provider.id == "openrouter"
+            );
+            if provider.id == "anthropic" {
+                assert_eq!(models["x-api-key"], "test-secret");
+                assert_eq!(models["anthropic-version"], "2023-06-01");
+                assert!(!chat.contains_key("x-api-key"));
+            } else {
+                assert_eq!(models[AUTHORIZATION], "Bearer test-secret");
+            }
+            if provider.id == "zai" {
+                assert!(!provider.supports_structured_output);
+            }
+        }
+        Ok(())
+    }
 }
