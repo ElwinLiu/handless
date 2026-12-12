@@ -41,7 +41,7 @@ pub async fn test_api_key(api_key: &str, base_url: &str, model: &str) -> Result<
     // 2. Create transcript (validates model)
     let body = serde_json::json!({
         "audio_url": upload.upload_url,
-        "speech_models": [model],
+        "speech_models": [super::assemblyai_model(model, false)],
     });
 
     let response = client
@@ -93,7 +93,7 @@ pub async fn transcribe(
     // 2. Create a transcript
     let mut body = serde_json::json!({
         "audio_url": upload.upload_url,
-        "speech_models": [model],
+        "speech_models": [super::assemblyai_model(model, false)],
     });
     if let Some(opts) = options {
         if let Some(lang) = opts.get("language_code").and_then(|v| v.as_str()) {

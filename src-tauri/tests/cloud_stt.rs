@@ -672,8 +672,8 @@ mod soniox {
     use super::*;
 
     const BASE_URL: &str = "https://api.soniox.com/v1";
-    const BATCH_MODEL: &str = "stt-async-v4";
-    const REALTIME_MODEL: &str = "stt-rt-v4";
+    const BATCH_MODEL: &str = "stt-async-v6";
+    const REALTIME_MODEL: &str = "stt-rt-v6";
 
     #[tokio::test]
     async fn batch_default() {
@@ -746,7 +746,7 @@ mod assemblyai {
     use super::*;
 
     const BASE_URL: &str = "https://api.assemblyai.com";
-    const MODEL: &str = "universal-3-pro";
+    const MODEL: &str = "assemblyai-stt-3-7";
 
     #[tokio::test]
     async fn batch_default() {
@@ -1033,14 +1033,14 @@ mod silence {
             "soniox",
             "SONIOX_API_KEY",
             "https://api.soniox.com/v1",
-            "stt-async-v4",
+            "stt-async-v6",
         )
         .await;
         silence_does_not_crash(
             "assemblyai",
             "ASSEMBLYAI_API_KEY",
             "https://api.assemblyai.com",
-            "universal-3-pro",
+            "assemblyai-stt-3-7",
         )
         .await;
         silence_does_not_crash(

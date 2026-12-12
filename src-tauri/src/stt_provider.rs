@@ -309,7 +309,7 @@ pub fn cloud_provider_registry() -> Vec<SttProviderInfo> {
             is_recommended: false,
             backend: ProviderBackend::Cloud {
                 base_url: "https://api.soniox.com/v1".to_string(),
-                default_model: "stt-rt-v4".to_string(),
+                default_model: "stt-rt-v6".to_string(),
                 console_url: Some("https://console.soniox.com".to_string()),
             },
             available_options: vec![
@@ -432,7 +432,7 @@ pub fn cloud_provider_registry() -> Vec<SttProviderInfo> {
             is_recommended: false,
             backend: ProviderBackend::Cloud {
                 base_url: "https://api.assemblyai.com".to_string(),
-                default_model: "universal-3-pro".to_string(),
+                default_model: "assemblyai-stt-3-7".to_string(),
                 console_url: Some("https://www.assemblyai.com/dashboard".to_string()),
             },
             available_options: vec![

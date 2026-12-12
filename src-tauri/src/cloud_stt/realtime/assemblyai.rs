@@ -2,52 +2,57 @@ use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use log::debug;
 use std::time::Duration;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        client::IntoClientRequest, handshake::client::Request, http::HeaderValue, Message,
+    },
+};
 
 const WS_URL: &str = "wss://streaming.assemblyai.com/v3/ws";
 const CHUNK_SIZE: usize = 3840; // ~120ms at 16kHz 16-bit mono
 const WS_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Build the WebSocket URL with query parameters.
-fn build_ws_url(api_key: &str, model: &str, options: Option<&serde_json::Value>) -> String {
-    use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-
-    let mut params = vec![
-        format!("token={}", utf8_percent_encode(api_key, NON_ALPHANUMERIC)),
-        "sample_rate=16000".to_string(),
-    ];
-
-    if !model.is_empty() {
-        params.push(format!(
-            "model={}",
-            utf8_percent_encode(model, NON_ALPHANUMERIC)
-        ));
-    }
-
+fn build_request(
+    api_key: &str,
+    model: &str,
+    options: Option<&serde_json::Value>,
+) -> Result<Request> {
+    let mut url = reqwest::Url::parse(WS_URL)?;
+    url.query_pairs_mut()
+        .append_pair("sample_rate", "16000")
+        .append_pair(
+            "speech_model",
+            crate::cloud_stt::assemblyai_model(model, true),
+        );
     if let Some(opts) = options {
-        if let Some(lang) = opts.get("language_code").and_then(|v| v.as_str()) {
-            if !lang.is_empty() {
-                params.push(format!(
-                    "language={}",
-                    utf8_percent_encode(lang, NON_ALPHANUMERIC)
-                ));
-            }
+        if let Some(lang) = opts["language_code"]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && *v != "auto")
+        {
+            url.query_pairs_mut()
+                .append_pair("language_codes", &serde_json::to_string(&[lang])?);
         }
-        if let Some(terms) = opts.get("keyterms_prompt").and_then(|v| v.as_array()) {
-            for term in terms {
-                if let Some(t) = term.as_str() {
-                    if !t.is_empty() {
-                        params.push(format!(
-                            "keyterms={}",
-                            utf8_percent_encode(t, NON_ALPHANUMERIC)
-                        ));
-                    }
-                }
+        if let Some(terms) = opts["keyterms_prompt"].as_array() {
+            let terms: Vec<_> = terms
+                .iter()
+                .filter_map(|t| t.as_str())
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .take(100)
+                .collect();
+            if !terms.is_empty() {
+                url.query_pairs_mut()
+                    .append_pair("keyterms_prompt", &serde_json::to_string(&terms)?);
             }
         }
     }
-
-    format!("{}?{}", WS_URL, params.join("&"))
+    let mut request = url.as_str().into_client_request()?;
+    let mut key = HeaderValue::from_str(api_key)?;
+    key.set_sensitive(true);
+    request.headers_mut().insert("Authorization", key);
+    Ok(request)
 }
 
 /// Wait for the "Begin" message from AssemblyAI after WebSocket connection.
@@ -88,9 +93,9 @@ async fn wait_for_begin(
 
 /// Test API key by opening a WebSocket and waiting for the Begin message.
 pub async fn test_api_key(api_key: &str, model: &str) -> Result<()> {
-    let url = build_ws_url(api_key, model, None);
+    let request = build_request(api_key, model, None)?;
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(request)
         .await
         .map_err(|e| anyhow::anyhow!("AssemblyAI RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -121,9 +126,9 @@ pub async fn transcribe(
         audio_wav.len()
     );
 
-    let url = build_ws_url(api_key, model, options);
+    let request = build_request(api_key, model, options)?;
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(request)
         .await
         .map_err(|e| anyhow::anyhow!("AssemblyAI RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -196,9 +201,9 @@ pub async fn start_streaming(
     options: Option<serde_json::Value>,
     delta_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> Result<StreamingHandles> {
-    let url = build_ws_url(api_key, model, options.as_ref());
+    let request = build_request(api_key, model, options.as_ref())?;
 
-    let (ws_stream, _) = connect_async(&url)
+    let (ws_stream, _) = connect_async(request)
         .await
         .map_err(|e| anyhow::anyhow!("AssemblyAI RT connection failed: {}", e))?;
     let (mut write, mut read) = ws_stream.split();
@@ -311,4 +316,24 @@ fn wav_to_pcm(wav: &[u8]) -> Result<&[u8]> {
     }
     // Fallback: skip standard 44-byte header
     Ok(&wav[44..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_request_uses_header_and_json_parameters() -> Result<()> {
+        let opts = serde_json::json!({"language_code":"es","keyterms_prompt":["AC/DC", "A&B", ""]});
+        let req = build_request("private-key", "universal-3-pro", Some(&opts))?;
+        assert_eq!(req.headers()["Authorization"], "private-key");
+        assert!(!format!("{req:?}").contains("private-key"));
+        let url = reqwest::Url::parse(&req.uri().to_string())?;
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["speech_model"], "assemblyai-stt-3-7-realtime");
+        assert_eq!(params["language_codes"], r#"["es"]"#);
+        assert_eq!(params["keyterms_prompt"], r#"["AC/DC","A&B"]"#);
+        assert!(!params.contains_key("token"));
+        Ok(())
+    }
 }

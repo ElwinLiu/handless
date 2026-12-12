@@ -49,7 +49,7 @@ pub async fn test_api_key(api_key: &str, base_url: &str, model: &str) -> Result<
     // 2. Create transcription (validates model)
     let body = serde_json::json!({
         "file_id": file.id,
-        "model": model,
+        "model": super::soniox_model(model, false),
     });
 
     let response = client
@@ -105,7 +105,7 @@ pub async fn transcribe(
     // 2. Create a transcription
     let mut body = serde_json::json!({
         "file_id": file.id,
-        "model": model,
+        "model": super::soniox_model(model, false),
     });
     if let Some(opts) = options {
         // language_hints: array of language codes

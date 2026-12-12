@@ -21,7 +21,7 @@ fn build_soniox_config(
     options: Option<&serde_json::Value>,
 ) -> serde_json::Value {
     let mut config = serde_json::json!({
-        "model": model,
+        "model": crate::cloud_stt::soniox_model(model, true),
         "audio_format": audio_format,
     });
 

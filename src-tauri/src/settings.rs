@@ -699,7 +699,7 @@ fn default_stt_providers() -> Vec<SttProvider> {
             label: "Soniox".to_string(),
             provider_type: SttProviderType::Cloud,
             base_url: "https://api.soniox.com/v1".to_string(),
-            default_model: "stt-rt-v4".to_string(),
+            default_model: "stt-rt-v6".to_string(),
         },
         SttProvider {
             id: "deepgram".to_string(),
@@ -713,7 +713,7 @@ fn default_stt_providers() -> Vec<SttProvider> {
             label: "AssemblyAI".to_string(),
             provider_type: SttProviderType::Cloud,
             base_url: "https://api.assemblyai.com".to_string(),
-            default_model: "universal-3-pro".to_string(),
+            default_model: "assemblyai-stt-3-7".to_string(),
         },
         SttProvider {
             id: "fireworks".to_string(),

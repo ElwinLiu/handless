@@ -15,6 +15,39 @@ pub mod soniox;
 pub(crate) const OPENAI_BATCH_TRANSCRIPTION_MODEL: &str = "gpt-4o-mini-transcribe";
 pub(crate) const OPENAI_REALTIME_TRANSCRIPTION_MODEL: &str = "gpt-realtime-whisper";
 
+// One saved model is shared between batch and streaming. Resolve only known
+// defaults and legacy aliases so custom model identifiers remain usable.
+pub(crate) fn soniox_model(model: &str, realtime: bool) -> &str {
+    match model.trim() {
+        "" | "stt-rt-v4" | "stt-rt-v5" | "stt-rt-v6" | "stt-async-v4" | "stt-async-v5"
+        | "stt-async-v6" => {
+            if realtime {
+                "stt-rt-v6"
+            } else {
+                "stt-async-v6"
+            }
+        }
+        other => other,
+    }
+}
+
+pub(crate) fn assemblyai_model(model: &str, realtime: bool) -> &str {
+    match model.trim() {
+        ""
+        | "universal-3-pro"
+        | "universal-3-pro-streaming"
+        | "assemblyai-stt-3-7"
+        | "assemblyai-stt-3-7-realtime" => {
+            if realtime {
+                "assemblyai-stt-3-7-realtime"
+            } else {
+                "assemblyai-stt-3-7"
+            }
+        }
+        other => other,
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct TranscriptionResponse {
     pub text: String,
@@ -90,5 +123,28 @@ pub async fn transcribe(
             "Unknown cloud STT provider: {}",
             provider_id
         )),
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn saved_defaults_resolve_for_each_transport() {
+        for model in ["stt-rt-v4", "stt-async-v5", "stt-rt-v6", "stt-async-v6"] {
+            assert_eq!(soniox_model(model, true), "stt-rt-v6");
+            assert_eq!(soniox_model(model, false), "stt-async-v6");
+        }
+        for model in [
+            "universal-3-pro",
+            "assemblyai-stt-3-7",
+            "assemblyai-stt-3-7-realtime",
+        ] {
+            assert_eq!(assemblyai_model(model, true), "assemblyai-stt-3-7-realtime");
+            assert_eq!(assemblyai_model(model, false), "assemblyai-stt-3-7");
+        }
+        assert_eq!(assemblyai_model("custom", true), "custom");
+        assert_eq!(soniox_model("custom", false), "custom");
     }
 }
