@@ -25,7 +25,7 @@
 ## Features
 
 - **Local transcription** -- download models in Settings, runs fully on-device
-- **Cloud STT** via OpenAI or Soniox
+- **Cloud STT** with [batch and realtime provider options](BUILD.md#speech-providers)
 - **Voice Activity Detection** (local models only)
 - **LLM post-processing** to clean up or reformat transcriptions
 - **macOS** (Intel & Apple Silicon)
