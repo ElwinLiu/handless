@@ -2,10 +2,16 @@ import Dispatch
 import Foundation
 import FoundationModels
 
+// Build the same one-field schema without requiring a compiler macro plugin.
 @available(macOS 26.0, *)
-@Generable
-private struct CleanedTranscript: Sendable {
-    let cleanedText: String
+private func transcriptSchema() throws -> GenerationSchema {
+    let root = DynamicGenerationSchema(
+        name: "CleanedTranscript",
+        properties: [
+            .init(name: "cleanedText", schema: .init(type: String.self))
+        ]
+    )
+    return try GenerationSchema(root: root, dependencies: [])
 }
 
 // MARK: - Swift implementation for Apple LLM integration
@@ -98,9 +104,9 @@ public func processTextWithSystemPrompt(
             do {
                 let structured = try await session.respond(
                     to: swiftUserContent,
-                    generating: CleanedTranscript.self
+                    schema: transcriptSchema()
                 )
-                output = structured.content.cleanedText
+                output = try structured.content.value(String.self, forProperty: "cleanedText")
             } catch {
                 let fallbackGeneration = try await session.respond(to: swiftUserContent)
                 output = fallbackGeneration.content
