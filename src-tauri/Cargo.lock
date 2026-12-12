@@ -8897,18 +8897,3 @@ dependencies = [
  "syn 2.0.108",
  "winnow 0.7.13",
 ]
-
-[[patch.unused]]
-name = "tauri-runtime"
-version = "2.9.1"
-source = "git+https://github.com/cjpais/tauri.git?branch=handy-2.9.1#8ba98c7b543ec155961e1840641b1f28c548b8dd"
-
-[[patch.unused]]
-name = "tauri-runtime-wry"
-version = "2.9.1"
-source = "git+https://github.com/cjpais/tauri.git?branch=handy-2.9.1#8ba98c7b543ec155961e1840641b1f28c548b8dd"
-
-[[patch.unused]]
-name = "tauri-utils"
-version = "2.8.0"
-source = "git+https://github.com/cjpais/tauri.git?branch=handy-2.9.1#8ba98c7b543ec155961e1840641b1f28c548b8dd"

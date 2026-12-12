@@ -136,11 +136,6 @@ transcribe-rs = { version = "0.3.8", features = [
   "whisper-vulkan",
 ] }
 
-[patch.crates-io]
-tauri-runtime = { git = "https://github.com/cjpais/tauri.git", branch = "handy-2.9.1" }
-tauri-runtime-wry = { git = "https://github.com/cjpais/tauri.git", branch = "handy-2.9.1" }
-tauri-utils = { git = "https://github.com/cjpais/tauri.git", branch = "handy-2.9.1" }
-
 [features]
 cloud-stt-tests = []
 
