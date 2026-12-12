@@ -1,5 +1,5 @@
 use anyhow::Result;
-use log::{debug, error};
+use log::debug;
 use tokio::task::JoinHandle;
 
 /// Handles returned by provider `start_streaming` functions.
@@ -78,19 +78,50 @@ impl RealtimeStreamingSession {
     /// Finish the streaming session. The audio sender (recorder's stream tap)
     /// should already be dropped so the sender task knows audio is done.
     /// Waits for the final transcript.
-    pub async fn finish(self) -> Result<String> {
-        // Wait for the sender to finish flushing + signaling end-of-audio
-        match self.sender_handle.await {
-            Ok(Ok(())) => debug!("Streaming sender completed successfully"),
-            Ok(Err(e)) => error!("Streaming sender error: {e}"),
-            Err(e) => error!("Streaming sender task panicked: {e}"),
-        }
+    pub async fn finish(mut self) -> Result<String> {
+        // A partial transcript is unsafe to paste if the upload failed.
+        (&mut self.sender_handle).await??;
+        (&mut self.reader_handle).await?
+    }
+}
 
-        // Wait for the reader to collect the final transcript
-        match self.reader_handle.await {
-            Ok(Ok(transcript)) => Ok(transcript),
-            Ok(Err(e)) => Err(e),
-            Err(e) => Err(anyhow::anyhow!("Streaming reader task panicked: {e}")),
-        }
+impl Drop for RealtimeStreamingSession {
+    fn drop(&mut self) {
+        // Dropping a Tokio handle alone detaches the task. Cancel both halves
+        // so a cancelled recording cannot keep sending audio or preview text.
+        self.sender_handle.abort();
+        self.reader_handle.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_upload_does_not_return_partial_text() {
+        let session = RealtimeStreamingSession {
+            sender_handle: tokio::spawn(async { anyhow::bail!("upload interrupted") }),
+            reader_handle: tokio::spawn(async { Ok("partial".into()) }),
+        };
+        assert!(session.finish().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancellation_stops_both_tasks() {
+        let session = RealtimeStreamingSession {
+            sender_handle: tokio::spawn(std::future::pending()),
+            reader_handle: tokio::spawn(std::future::pending()),
+        };
+        let sender = session.sender_handle.abort_handle();
+        let reader = session.reader_handle.abort_handle();
+        drop(session);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while !sender.is_finished() || !reader.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("cancelled tasks terminate");
     }
 }

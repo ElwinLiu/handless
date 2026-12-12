@@ -19,10 +19,13 @@ use std::time::Instant;
 use tauri::AppHandle;
 use tauri::Emitter;
 use tauri::Manager;
-use tokio::sync::Mutex as TokioMutex;
+use tokio::sync::{oneshot, Mutex as TokioMutex};
 
 /// Managed state holding the active streaming session (if any).
-pub type ActiveStreamingState = Arc<TokioMutex<Option<RealtimeStreamingSession>>>;
+// Each recording owns a separate handoff. A late connection cannot overwrite
+// the next recording's session after cancellation or a quick key release.
+pub type ActiveStreamingState =
+    Arc<std::sync::Mutex<Option<oneshot::Receiver<RealtimeStreamingSession>>>>;
 
 /// Managed state tracking when the user pressed the record key.
 pub type RecordingStartTime = Arc<std::sync::Mutex<Option<Instant>>>;
@@ -149,7 +152,7 @@ impl ShortcutAction for TranscribeAction {
                 .unwrap_or(false);
 
         // If streaming, create the audio channel and pass it to the recorder
-        let stream_tap_tx = if use_streaming {
+        let (stream_tap_tx, connection) = if use_streaming {
             let (tx, rx) = tokio::sync::mpsc::channel::<Vec<f32>>(128);
 
             // Create a channel for streaming transcription deltas → overlay
@@ -161,9 +164,6 @@ impl ShortcutAction for TranscribeAction {
                 }
             });
 
-            // Spawn the WS connection async — frames buffer in the channel until ready
-            let streaming_state = app.state::<ActiveStreamingState>();
-            let streaming_state = Arc::clone(&streaming_state);
             let session_config = SessionConfig {
                 provider_id: settings.stt_provider_id.clone(),
                 api_key: settings
@@ -188,46 +188,44 @@ impl ShortcutAction for TranscribeAction {
                 delta_tx: Some(delta_tx),
             };
 
-            tauri::async_runtime::spawn(async move {
-                match RealtimeStreamingSession::start(session_config, rx).await {
-                    Ok(session) => {
-                        info!("Realtime streaming session connected");
-                        *streaming_state.lock().await = Some(session);
-                    }
-                    Err(e) => {
-                        error!(
-                            "Failed to start realtime streaming session: {e}. \
-                             Will fall back to batch transcription."
-                        );
-                    }
-                }
-            });
-
-            Some(tx)
+            (Some(tx), Some((session_config, rx)))
         } else {
-            None
+            (None, None)
         };
 
-        let mut recording_started = false;
-        if is_always_on {
-            recording_started = rm.try_start_recording(&binding_id, stream_tap_tx);
-            debug!("Recording started: {}", recording_started);
-        } else {
-            // On-demand mode: start recording immediately; feedback is already playing.
-            debug!("On-demand mode: Starting recording in parallel with audio feedback");
-            let recording_start_time = Instant::now();
-            let started = rm.try_start_recording(&binding_id, stream_tap_tx);
-            if started {
-                recording_started = true;
-                debug!("Recording started in {:?}", recording_start_time.elapsed());
-            } else {
-                debug!("Failed to start recording");
+        if rm.try_start_recording(&binding_id, stream_tap_tx) {
+            if let Some((session_config, rx)) = connection {
+                let (mut tx, session_rx) = oneshot::channel();
+                *app.state::<ActiveStreamingState>()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(session_rx);
+                tauri::async_runtime::spawn(async move {
+                    use futures_util::future::{select, Either};
+                    let connect = Box::pin(RealtimeStreamingSession::start(session_config, rx));
+                    // Dropping the receiver cancels a handshake still in flight.
+                    let result = match select(connect, Box::pin(tx.closed())).await {
+                        Either::Left((result, _)) => result,
+                        Either::Right(_) => return,
+                    };
+                    match result {
+                        Ok(session) => {
+                            let _ = tx.send(session);
+                        }
+                        Err(e) => {
+                            error!("Realtime session failed to start, falling back to batch: {e}")
+                        }
+                    }
+                });
             }
-        }
-
-        if recording_started {
             let _ = recording_started_tx.send(());
             shortcut::register_cancel_shortcut(app);
+        } else if !rm.is_recording() {
+            app.state::<RecordingStartTime>()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            utils::hide_recording_overlay(app);
+            change_tray_icon(app, TrayIconState::Idle);
         }
 
         debug!(
@@ -256,7 +254,11 @@ impl ShortcutAction for TranscribeAction {
         let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
         let tm = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
         let hm = Arc::clone(&app.state::<Arc<HistoryManager>>());
-        let streaming_state = Arc::clone(&app.state::<ActiveStreamingState>());
+        let streaming_session = app
+            .state::<ActiveStreamingState>()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let pipeline_handle = Arc::clone(&app.state::<PipelineAbortHandle>());
 
         // Unmute before playing audio feedback so the stop sound is audible
@@ -306,7 +308,7 @@ impl ShortcutAction for TranscribeAction {
                 );
 
                 // Check if we have an active streaming session
-                let session = streaming_state.lock().await.take();
+                let session = streaming_session.and_then(|mut rx| rx.try_recv().ok());
 
                 let transcription_time = Instant::now();
 

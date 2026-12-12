@@ -75,51 +75,24 @@ impl AudioRecorder {
         // Move the optional level callback into the worker thread
         let level_cb = self.level_cb.clone();
 
-        let worker = std::thread::spawn(move || {
-            let config = AudioRecorder::get_preferred_config(&thread_device)
-                .expect("failed to fetch preferred config");
-
-            let sample_rate = config.sample_rate().0;
-            let channels = config.channels() as usize;
-
-            log::info!(
-                "Using device: {:?}\nSample rate: {}\nChannels: {}\nFormat: {:?}",
-                thread_device.name(),
-                sample_rate,
-                channels,
-                config.sample_format()
-            );
-
-            let stream = match config.sample_format() {
-                cpal::SampleFormat::U8 => {
-                    AudioRecorder::build_stream::<u8>(&thread_device, &config, sample_tx, channels)
-                        .unwrap()
+        // A spawned thread doesn't guarantee that Core Audio opened the device.
+        // Publish the command channel only after the worker confirms playback.
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("microphone".into())
+            .spawn(move || match Self::open_stream(&thread_device, sample_tx) {
+                Ok((_stream, sample_rate)) => {
+                    if ready_tx.send(Ok(())).is_ok() {
+                        run_consumer(sample_rate, vad, sample_rx, cmd_rx, level_cb);
+                    }
                 }
-                cpal::SampleFormat::I8 => {
-                    AudioRecorder::build_stream::<i8>(&thread_device, &config, sample_tx, channels)
-                        .unwrap()
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error.to_string()));
                 }
-                cpal::SampleFormat::I16 => {
-                    AudioRecorder::build_stream::<i16>(&thread_device, &config, sample_tx, channels)
-                        .unwrap()
-                }
-                cpal::SampleFormat::I32 => {
-                    AudioRecorder::build_stream::<i32>(&thread_device, &config, sample_tx, channels)
-                        .unwrap()
-                }
-                cpal::SampleFormat::F32 => {
-                    AudioRecorder::build_stream::<f32>(&thread_device, &config, sample_tx, channels)
-                        .unwrap()
-                }
-                _ => panic!("unsupported sample format"),
-            };
-
-            stream.play().expect("failed to start stream");
-
-            // keep the stream alive while we process samples
-            run_consumer(sample_rate, vad, sample_rx, cmd_rx, level_cb);
-            // stream is dropped here, after run_consumer returns
-        });
+            })?;
+        ready_rx
+            .recv_timeout(Duration::from_secs(10))?
+            .map_err(Error::other)?;
 
         self.device = Some(device);
         self.cmd_tx = Some(cmd_tx);
@@ -128,29 +101,56 @@ impl AudioRecorder {
         Ok(())
     }
 
-    pub fn start(&self) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(tx) = &self.cmd_tx {
-            tx.send(Cmd::Start(None))?;
+    fn open_stream(
+        device: &Device,
+        tx: mpsc::Sender<Vec<f32>>,
+    ) -> Result<(cpal::Stream, u32), Box<dyn std::error::Error>> {
+        let config = Self::get_preferred_config(device)?;
+        let channels = usize::from(config.channels());
+        let sample_rate = config.sample_rate().0;
+        if channels == 0 || sample_rate == 0 {
+            return Err(Error::other("Invalid microphone configuration").into());
         }
+        log::info!("Using device {:?}: {:?}", device.name(), config);
+        let stream = match config.sample_format() {
+            cpal::SampleFormat::U8 => Self::build_stream::<u8>(device, &config, tx, channels),
+            cpal::SampleFormat::I8 => Self::build_stream::<i8>(device, &config, tx, channels),
+            cpal::SampleFormat::I16 => Self::build_stream::<i16>(device, &config, tx, channels),
+            cpal::SampleFormat::I32 => Self::build_stream::<i32>(device, &config, tx, channels),
+            cpal::SampleFormat::F32 => Self::build_stream::<f32>(device, &config, tx, channels),
+            other => {
+                return Err(
+                    Error::other(format!("Unsupported microphone format: {other:?}")).into(),
+                )
+            }
+        }?;
+        stream.play()?;
+        Ok((stream, sample_rate))
+    }
+
+    fn send(&self, command: Cmd) -> Result<(), Box<dyn std::error::Error>> {
+        self.cmd_tx
+            .as_ref()
+            .ok_or_else(|| Error::other("Microphone is not open"))?
+            .send(command)?;
         Ok(())
+    }
+
+    pub fn start(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.send(Cmd::Start(None))
     }
 
     pub fn start_with_stream_tap(
         &self,
         tap_tx: tokio::sync::mpsc::Sender<Vec<f32>>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(tx) = &self.cmd_tx {
-            tx.send(Cmd::Start(Some(tap_tx)))?;
-        }
-        Ok(())
+        self.send(Cmd::Start(Some(tap_tx)))
     }
 
     pub fn stop(&self) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
         let (resp_tx, resp_rx) = mpsc::channel();
-        if let Some(tx) = &self.cmd_tx {
-            tx.send(Cmd::Stop(resp_tx))?;
-        }
-        Ok(resp_rx.recv()?) // wait for the samples
+        self.send(Cmd::Stop(resp_tx))?;
+        Ok(resp_rx.recv_timeout(Duration::from_secs(10))?)
     }
 
     pub fn close(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -307,21 +307,33 @@ fn run_consumer(
         }
     }
 
-    while let Ok(raw) = sample_rx.recv() {
-        // ---------- spectrum processing ---------------------------------- //
-        if let Some(buckets) = visualizer.feed(&raw) {
-            if let Some(cb) = &level_cb {
-                cb(buckets);
+    loop {
+        // A disconnected or muted device may stop producing callbacks entirely.
+        // Keep servicing Stop and Shutdown even when there are no new samples.
+        match sample_rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(raw) => {
+                // ---------- spectrum processing ---------------------------------- //
+                if let Some(buckets) = visualizer.feed(&raw) {
+                    if let Some(cb) = &level_cb {
+                        cb(buckets);
+                    }
+                }
+
+                // ---------- existing pipeline ------------------------------------ //
+                frame_resampler.push(&raw, &mut |frame: &[f32]| {
+                    handle_frame(frame, recording, &vad, &mut processed_samples, &stream_tap)
+                });
             }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         }
-
-        // ---------- existing pipeline ------------------------------------ //
-        frame_resampler.push(&raw, &mut |frame: &[f32]| {
-            handle_frame(frame, recording, &vad, &mut processed_samples, &stream_tap)
-        });
-
         // non-blocking check for a command
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        loop {
+            let cmd = match cmd_rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return,
+            };
             match cmd {
                 Cmd::Start(tap_tx) => {
                     processed_samples.clear();
@@ -354,5 +366,41 @@ fn run_consumer(
                 Cmd::Shutdown => return,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_recorder_rejects_commands() -> Result<(), Box<dyn std::error::Error>> {
+        let recorder = AudioRecorder::new()?;
+        assert!(recorder.start().is_err());
+        assert!(recorder
+            .start_with_stream_tap(tokio::sync::mpsc::channel(1).0)
+            .is_err());
+        assert!(recorder.stop().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn silent_device_still_processes_stop_and_shutdown() -> Result<(), Box<dyn std::error::Error>> {
+        let (samples, rx) = mpsc::channel();
+        let (cmd, commands) = mpsc::channel();
+        let (reply, result) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            run_consumer(16000, None, rx, commands, None);
+            let _ = done.send(());
+        });
+        cmd.send(Cmd::Start(None))?;
+        cmd.send(Cmd::Stop(reply))?;
+        assert!(result.recv_timeout(Duration::from_secs(2))?.is_empty());
+        cmd.send(Cmd::Shutdown)?;
+        finished.recv_timeout(Duration::from_secs(2))?;
+        drop(samples);
+        worker.join().expect("consumer exits normally");
+        Ok(())
     }
 }
